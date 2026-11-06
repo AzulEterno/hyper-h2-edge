@@ -41,6 +41,17 @@ struct Encoder<B> {
     /// Next frame to encode
     next: Option<Next<B>>,
 
+    /// Frames encoded while a chained DATA frame is pending in `next`.
+    ///
+    /// Written in the same vectored write, after the DATA payload, so a
+    /// HEADERS frame that follows a chained DATA frame (such as trailers)
+    /// does not cost a separate write. Holds at most one frame.
+    tail: Cursor<BytesMut>,
+
+    /// The CONTINUATION of a HEADERS frame in `tail` that did not fit in one
+    /// frame. Encoded once the tail has been written.
+    tail_continuation: Option<frame::Continuation>,
+
     /// Last data frame
     last_data_frame: Option<frame::Data<B>>,
 
@@ -52,6 +63,11 @@ struct Encoder<B> {
 
     /// Min buffer required to attempt to write a frame
     min_buffer_capacity: usize,
+
+    /// Optional logical DATA batch target; allocation stays small until DATA.
+    write_batch_size: Option<crate::WriteBatchSize>,
+    /// Control/header traffic retains upstream capacity until full DATA arrives.
+    batch_active: bool,
 }
 
 #[derive(Debug)]
@@ -95,10 +111,14 @@ where
                 hpack: hpack::Encoder::default(),
                 buf: Cursor::new(BytesMut::with_capacity(DEFAULT_BUFFER_CAPACITY)),
                 next: None,
+                tail: Cursor::new(BytesMut::new()),
+                tail_continuation: None,
                 last_data_frame: None,
                 max_frame_size: frame::DEFAULT_MAX_FRAME_SIZE,
                 chain_threshold,
                 min_buffer_capacity: chain_threshold + frame::HEADER_LEN,
+                write_batch_size: None,
+                batch_active: false,
             },
         }
     }
@@ -134,6 +154,18 @@ where
         self.encoder.buffer(item)
     }
 
+    /// Returns whether a HEADERS frame can be queued behind the chained DATA
+    /// frame that currently prevents `has_capacity`.
+    pub(crate) fn can_buffer_headers_after_data(&self) -> bool {
+        self.encoder.can_buffer_headers_after_data()
+    }
+
+    /// Queue a HEADERS frame to be written after the pending chained DATA
+    /// frame, in the same write. `can_buffer_headers_after_data` must be true.
+    pub(crate) fn buffer_headers_after_data(&mut self, item: frame::Headers) {
+        self.encoder.buffer_headers_after_data(item)
+    }
+
     /// Flush buffered data to the wire
     pub fn flush(&mut self, cx: &mut Context) -> Poll<io::Result<()>> {
         let span = tracing::trace_span!("FramedWrite::flush");
@@ -144,7 +176,9 @@ where
                 let n = match self.encoder.next {
                     Some(Next::Data(ref mut frame)) => {
                         tracing::trace!(queued_data_frame = true);
-                        let mut buf = (&mut self.encoder.buf).chain(frame.payload_mut());
+                        let mut buf = (&mut self.encoder.buf)
+                            .chain(frame.payload_mut())
+                            .chain(&mut self.encoder.tail);
                         ready!(poll_write_buf(Pin::new(&mut self.inner), cx, &mut buf))?
                     }
                     _ => {
@@ -205,6 +239,16 @@ where
         match self.next.take() {
             Some(Next::Data(frame)) => {
                 self.last_data_frame = Some(frame);
+                // The tail was written with the data frame.
+                self.tail.set_position(0);
+                self.tail.get_mut().clear();
+                if let Some(continuation) = self.tail_continuation.take() {
+                    let mut buf = limited_write_buf!(self);
+                    if let Some(continuation) = continuation.encode(&mut buf) {
+                        self.next = Some(Next::Continuation(continuation));
+                    }
+                    return ControlFlow::Continue;
+                }
                 debug_assert!(self.is_empty());
                 ControlFlow::Break
             }
@@ -237,7 +281,23 @@ where
                     return Err(PayloadTooBig);
                 }
 
-                if len >= self.chain_threshold {
+                // Full ordinary frames are the measured bottleneck. Keep short
+                // responses on the upstream path and avoid growing their buffer.
+                let batch_data = self.write_batch_size.is_some()
+                    && len == frame::DEFAULT_MAX_FRAME_SIZE as usize;
+                if batch_data {
+                    if let Some(target) = self.write_batch_size {
+                        let bytes = self.buf.get_mut();
+                        if bytes.capacity() < target.get() {
+                            bytes.reserve(target.get().saturating_sub(bytes.len()));
+                        }
+                        self.batch_active = true;
+                        self.min_buffer_capacity =
+                            frame::DEFAULT_MAX_FRAME_SIZE as usize + frame::HEADER_LEN;
+                    }
+                }
+
+                if len >= self.chain_threshold && !batch_data {
                     let head = v.head();
 
                     // Encode the frame head to the buffer
@@ -307,14 +367,40 @@ where
     }
 
     fn has_capacity(&self) -> bool {
+        // Keep upstream control/header batching before the first eligible DATA.
+        // Header blocks may exceed the DATA target under their existing limits.
+        let capacity = match self.write_batch_size {
+            Some(size) if self.batch_active => size.get(),
+            _ => self.buf.get_ref().capacity(),
+        };
         self.next.is_none()
-            && (self.buf.get_ref().capacity() - self.buf.get_ref().len()
-                >= self.min_buffer_capacity)
+            && (capacity.saturating_sub(self.buf.get_ref().len()) >= self.min_buffer_capacity)
+    }
+
+    fn can_buffer_headers_after_data(&self) -> bool {
+        matches!(self.next, Some(Next::Data(_)))
+            && self.tail.get_ref().is_empty()
+            && self.tail_continuation.is_none()
+    }
+
+    fn buffer_headers_after_data(&mut self, item: frame::Headers) {
+        assert!(self.can_buffer_headers_after_data());
+        let span = tracing::trace_span!("FramedWrite::buffer_headers_after_data", frame = ?item);
+        let _e = span.enter();
+        tracing::debug!(frame = ?item, "send");
+
+        // Same per-frame bound as `buf`: one frame plus its header. A larger
+        // header block continues in a CONTINUATION frame written afterwards.
+        let limit = self.max_frame_size() + frame::HEADER_LEN;
+        let mut tail = self.tail.get_mut().limit(limit);
+        self.tail_continuation = item.encode(&mut self.hpack, &mut tail);
     }
 
     fn is_empty(&self) -> bool {
         match self.next {
-            Some(Next::Data(ref frame)) => !frame.payload().has_remaining(),
+            Some(Next::Data(ref frame)) => {
+                !frame.payload().has_remaining() && !self.tail.has_remaining()
+            }
             _ => !self.buf.has_remaining(),
         }
     }
@@ -327,6 +413,11 @@ impl<B> Encoder<B> {
 }
 
 impl<T, B> FramedWrite<T, B> {
+    /// Called only during server codec construction, before any frame is encoded.
+    pub(crate) fn set_write_batch_size(&mut self, size: Option<crate::WriteBatchSize>) {
+        self.encoder.write_batch_size = size;
+    }
+
     /// Returns the max frame size that can be sent
     pub fn max_frame_size(&self) -> usize {
         self.encoder.max_frame_size()
@@ -366,6 +457,10 @@ impl<T: AsyncRead + Unpin, B> AsyncRead for FramedWrite<T, B> {
 // We never project the Pin to `B`.
 impl<T: Unpin, B> Unpin for FramedWrite<T, B> {}
 
+#[cfg(test)]
+#[path = "../tests/write_batch/mod.rs"]
+mod batch_tests;
+
 #[cfg(feature = "unstable")]
 mod unstable {
     use super::*;
@@ -376,3 +471,7 @@ mod unstable {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/write_batch/trailers.rs"]
+mod trailer_tests;

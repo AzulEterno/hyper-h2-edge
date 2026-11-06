@@ -28,3 +28,34 @@ These development checkouts use sibling path dependencies where needed:
 Dependency aliases preserve the source names `hyper` and `h2`. Consumers must
 select the renamed packages explicitly; they do not automatically replace the
 original crates elsewhere in a dependency graph.
+
+## Carried local batching patch
+
+This fork carries our optional server DATA batching implementation via `h2::WriteBatchSize` and `h2::server::Builder::write_batch_size`.
+This is our local patch, not an implementation or cherry-pick of
+[h2 #903](https://github.com/hyperium/h2/pull/903). Upstream authors retain
+credit for the underlying projects.
+
+`None` disables optional DATA-copy batching. Other carried upstream fixes still
+apply. A checked target must be between 32786 and
+`isize::MAX` encoded bytes. The h2 encoder grows lazily on the first full 16 KiB
+DATA frame and copies those payloads into the batch; other frame sizes retain
+the upstream path. The target is not a total connection memory limit. Peer
+frame sizes, flow control and flush ownership remain unchanged.
+
+## Retained upstream performance fix
+
+- [h2 #980](https://github.com/hyperium/h2/pull/980), commit
+  `c8bfb22fedd515ca1de789474816b69262126642`: place one queued HEADERS/trailer
+  frame after chained DATA in the same write. Integration preserves our logical
+  byte capacity; upstream regression tests are located under `src/tests`.
+
+Credit for this change and its original regressions belongs to the PR author.
+Our work integrates and validates it with the local batching patch. The trailer
+optimization also operates when copy batching is `None`.
+
+[h2 #998](https://github.com/hyperium/h2/pull/998), commit
+`379dae04a749718b02a35864f3b847aae543179d`, was benchmarked separately and in
+combination. It is not retained: it supplied no clear incremental benefit in
+the measured rustls/static and fixed-placement trailer workloads. Readiness
+continues to flush the transport as in our stable base.
