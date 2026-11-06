@@ -1,5 +1,5 @@
 [package]
-name = "h2"
+name = "hyper-h2-edge"
 # When releasing to crates.io:
 # - Update CHANGELOG.md.
 # - Create git tag
@@ -11,13 +11,16 @@ authors = [
 ]
 description = "An HTTP/2 client and server"
 documentation = "https://docs.rs/h2"
-repository = "https://github.com/hyperium/h2"
+repository = "https://github.com/AzulEterno/hyper-h2-edge"
 readme = "README.md"
 keywords = ["http", "async", "non-blocking"]
 categories = ["asynchronous", "web-programming", "network-programming"]
 exclude = ["fixtures/**", "ci/**"]
 edition = "2021"
 rust-version = "1.63"
+
+[lib]
+name = "h2"
 
 [features]
 # Enables `futures::Stream` implementations for various types.

@@ -121,7 +121,7 @@ jobs:
           cargo update --package itoa --precise 1.0.15
 
 
-      - run: cargo check -p h2
+      - run: cargo check -p hyper-h2-edge
 
   minimal-versions:
     runs-on: ubuntu-latest
