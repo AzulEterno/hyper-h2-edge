@@ -9,8 +9,8 @@ edition = "2018"
 
 [dev-dependencies]
 h2-support = { path = "../h2-support" }
-tracing = "0.1.13"
-futures = { version = "0.3", default-features = false, features = ["alloc"] }
+tracing = "0"
+futures = { version = "0", default-features = false, features = ["alloc"] }
 tokio = { version = "1", features = ["macros", "net", "rt", "io-util", "rt-multi-thread"] }
 
 [[test]]

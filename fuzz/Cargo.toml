@@ -11,11 +11,11 @@ cargo-fuzz = true
 
 [dependencies]
 arbitrary = { version = "1",  features = ["derive"] }
-libfuzzer-sys = { version = "0.4.0", features = ["arbitrary-derive"] }
+libfuzzer-sys = { version = "0", features = ["arbitrary-derive"] }
 tokio = { version = "1", features = [ "full" ] }
 h2 = { package = "hyper-h2-edge", path = "../", features = [ "unstable" ] }
 h2-support = { path = "../tests/h2-support" }
-futures = { version = "0.3", default-features = false, features = ["std"] }
+futures = { version = "0", default-features = false, features = ["std"] }
 http = "1"
 
 # Prevent this from interfering with workspaces
