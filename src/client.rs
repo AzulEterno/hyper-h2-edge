@@ -553,6 +553,12 @@ where
         self.inner.is_extended_connect_protocol_enabled()
     }
 
+    /// True only after both extended CONNECT and draft-ietf-webtrans-http2-16
+    /// SETTINGS_WT_ENABLED have been received on this connection.
+    pub fn is_webtransport_enabled(&self) -> bool {
+        self.inner.is_webtransport_enabled()
+    }
+
     /// Returns the current max send streams
     pub fn current_max_send_streams(&self) -> usize {
         self.inner.current_max_send_streams()

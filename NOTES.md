@@ -59,3 +59,9 @@ optimization also operates when copy batching is `None`.
 combination. It is not retained: it supplied no clear incremental benefit in
 the measured rustls/static and fixed-placement trailer workloads. Readiness
 continues to flush the transport as in our stable base.
+
+## HTTP/2 WebTransport
+
+Validate SETTINGS_WT_ENABLED (0x2b67) and expose peer negotiation to the client.
+The server advertises it with extended CONNECT only on explicit opt-in.
+Keep this edge API until upstream has equivalent settings negotiation.

@@ -359,6 +359,15 @@ where
         ))
     }
 
+    pub(crate) fn is_webtransport_enabled(&self) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .actions
+            .send
+            .is_webtransport_enabled()
+    }
+
     pub(crate) fn is_extended_connect_protocol_enabled(&self) -> bool {
         self.inner
             .lock()

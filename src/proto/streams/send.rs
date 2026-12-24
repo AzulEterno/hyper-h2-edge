@@ -38,6 +38,7 @@ pub(super) struct Send {
 
     /// If extended connect protocol is enabled.
     is_extended_connect_protocol_enabled: bool,
+    webtransport: bool,
 }
 
 /// A value to detect which public API has called `poll_reset`.
@@ -57,6 +58,7 @@ impl Send {
             prioritize: Prioritize::new(config),
             is_push_enabled: true,
             is_extended_connect_protocol_enabled: false,
+            webtransport: false,
         }
     }
 
@@ -503,6 +505,9 @@ impl Send {
         counts: &mut Counts,
         task: &mut Option<Waker>,
     ) -> Result<(), Error> {
+        if let Some(val) = settings.webtransport_enabled() {
+            self.webtransport = val;
+        }
         if let Some(val) = settings.is_extended_connect_protocol_enabled() {
             self.is_extended_connect_protocol_enabled = val;
         }
@@ -659,6 +664,10 @@ impl Send {
                 self.next_stream_id = id.next_id();
             }
         }
+    }
+
+    pub(crate) fn is_webtransport_enabled(&self) -> bool {
+        self.webtransport && self.is_extended_connect_protocol_enabled
     }
 
     pub(crate) fn is_extended_connect_protocol_enabled(&self) -> bool {

@@ -14,6 +14,7 @@ pub struct Settings {
     max_frame_size: Option<u32>,
     max_header_list_size: Option<u32>,
     enable_connect_protocol: Option<u32>,
+    webtransport: Option<u32>,
 }
 
 /// An enum that lists all valid settings that can be sent in a SETTINGS
@@ -29,6 +30,7 @@ pub enum Setting {
     MaxFrameSize(u32),
     MaxHeaderListSize(u32),
     EnableConnectProtocol(u32),
+    WebTransport(u32),
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Default)]
@@ -117,6 +119,15 @@ impl Settings {
         self.enable_connect_protocol = val;
     }
 
+    pub fn webtransport_enabled(&self) -> Option<bool> {
+        self.webtransport.map(|v| v == 1)
+    }
+
+    pub fn enable_webtransport(&mut self) {
+        self.enable_connect_protocol = Some(1);
+        self.webtransport = Some(1);
+    }
+
     pub fn header_table_size(&self) -> Option<u32> {
         self.header_table_size
     }
@@ -189,6 +200,8 @@ impl Settings {
                 Some(MaxHeaderListSize(val)) => {
                     settings.max_header_list_size = Some(val);
                 }
+                Some(WebTransport(val @ 0..=1)) => settings.webtransport = Some(val),
+                Some(WebTransport(_)) => return Err(Error::InvalidSettingValue),
                 Some(EnableConnectProtocol(val)) => match val {
                     0 | 1 => {
                         settings.enable_connect_protocol = Some(val);
@@ -256,6 +269,9 @@ impl Settings {
         if let Some(v) = self.enable_connect_protocol {
             f(EnableConnectProtocol(v));
         }
+        if let Some(v) = self.webtransport {
+            f(WebTransport(v));
+        }
     }
 }
 
@@ -289,6 +305,9 @@ impl fmt::Debug for Settings {
             Setting::MaxHeaderListSize(v) => {
                 builder.field("max_header_list_size", &v);
             }
+            Setting::WebTransport(v) => {
+                builder.field("webtransport", &v);
+            }
             Setting::EnableConnectProtocol(v) => {
                 builder.field("enable_connect_protocol", &v);
             }
@@ -315,6 +334,7 @@ impl Setting {
             5 => Some(MaxFrameSize(val)),
             6 => Some(MaxHeaderListSize(val)),
             8 => Some(EnableConnectProtocol(val)),
+            0x2b67 => Some(WebTransport(val)),
             _ => None,
         }
     }
@@ -347,6 +367,7 @@ impl Setting {
             MaxFrameSize(v) => (5, v),
             MaxHeaderListSize(v) => (6, v),
             EnableConnectProtocol(v) => (8, v),
+            WebTransport(v) => (0x2b67, v),
         };
 
         dst.put_u16(kind);
