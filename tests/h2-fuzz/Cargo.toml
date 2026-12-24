@@ -8,8 +8,8 @@ edition = "2018"
 [dependencies]
 h2 = { package = "hyper-h2-edge", path = "../.." }
 
-env_logger = { version = "0.9", default-features = false }
-futures = { version = "0.3", default-features = false, features = ["std"] }
-honggfuzz = "0.5"
+env_logger = { version = "0", default-features = false }
+futures = { version = "0", default-features = false, features = ["std"] }
+honggfuzz = "0"
 http = "1"
 tokio = { version = "1", features = [ "full" ] }
