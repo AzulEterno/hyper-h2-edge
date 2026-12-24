@@ -1,8 +1,8 @@
 # hyper-h2-edge: purpose and attribution
 
 This repository is an independent development fork of
-[h2](https://github.com/hyperium/h2), starting from upstream
-0.4.20. Its purpose is to evaluate and carry selected fixes and improvements
+[h2](https://github.com/hyperium/h2), based on upstream
+0.4.21. Its purpose is to evaluate and carry selected fixes and improvements
 while we eagerly wait for them to land upstream and appear in official releases.
 
 We do not want to take credit for the upstream project or for fixes written by
@@ -59,3 +59,9 @@ optimization also operates when copy batching is `None`.
 combination. It is not retained: it supplied no clear incremental benefit in
 the measured rustls/static and fixed-placement trailer workloads. Readiness
 continues to flush the transport as in our stable base.
+
+## HTTP/2 WebTransport
+
+Validate SETTINGS_WT_ENABLED (0x2b67) and expose peer negotiation to the client.
+The server advertises it with extended CONNECT only on explicit opt-in.
+Keep this edge API until upstream has equivalent settings negotiation.
