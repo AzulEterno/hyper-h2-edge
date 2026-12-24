@@ -1059,6 +1059,13 @@ impl Builder {
         self
     }
 
+    /// Advertise extended CONNECT and SETTINGS_WT_ENABLED (draft-ietf-webtrans-http2-16).
+    /// The application must handle the `webtransport` protocol and capsule stream.
+    pub fn enable_webtransport(&mut self) -> &mut Self {
+        self.settings.enable_webtransport();
+        self
+    }
+
     /// Sets a connection-level budget for limiting memory overhead from
     /// received small DATA frames.
     ///
