@@ -130,6 +130,9 @@ pub mod client;
 pub mod ext;
 pub mod server;
 mod share;
+mod write_batch;
+
+pub use crate::write_batch::WriteBatchSize;
 
 #[cfg(fuzzing)]
 #[cfg_attr(feature = "unstable", allow(missing_docs))]

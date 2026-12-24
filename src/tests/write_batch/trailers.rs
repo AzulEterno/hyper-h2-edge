@@ -153,3 +153,41 @@ fn headers_cannot_follow_unchained_or_absent_data() {
     assert!(write.has_capacity());
     assert!(!write.can_buffer_headers_after_data());
 }
+
+#[test]
+fn large_trailer_continuations_follow_data_with_active_batching_and_partial_writes() {
+    for target in [None, Some(crate::WriteBatchSize::MIN)] {
+        let mut write = FramedWrite::new(RecordingIo {
+            max_per_write: Some(333),
+            ..RecordingIo::default()
+        });
+        write.set_write_batch_size(target.map(|n| crate::WriteBatchSize::new(n).unwrap()));
+        // Activate optional batching first, so its capacity policy participates.
+        write
+            .buffer(Data::new(StreamId::from(1), Bytes::from(vec![1; 16384])).into())
+            .unwrap();
+        flush(&mut write);
+        write.inner.writes.clear();
+        let payload = Bytes::from(vec![7; 1000]);
+        let mut fields = HeaderMap::new();
+        fields.insert(
+            "x-large",
+            "abcdefgh0123456789".repeat(12000).parse().unwrap(),
+        );
+        let headers = Headers::trailers(StreamId::from(1), fields.clone());
+        let expected = alone(vec![
+            Data::new(StreamId::from(1), payload.clone()).into(),
+            Headers::trailers(StreamId::from(1), fields).into(),
+        ]);
+        write
+            .buffer(Data::new(StreamId::from(1), payload).into())
+            .unwrap();
+        assert!(write.can_buffer_headers_after_data());
+        write.buffer_headers_after_data(headers);
+        assert!(write.encoder.tail_continuation.is_some());
+        flush(&mut write);
+        assert_eq!(write.inner.writes.concat(), expected);
+        assert!(write.encoder.tail_continuation.is_none());
+        assert!(write.has_capacity());
+    }
+}

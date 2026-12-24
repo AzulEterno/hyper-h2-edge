@@ -63,6 +63,11 @@ struct Encoder<B> {
 
     /// Min buffer required to attempt to write a frame
     min_buffer_capacity: usize,
+
+    /// Optional logical DATA batch target; allocation stays small until DATA.
+    write_batch_size: Option<crate::WriteBatchSize>,
+    /// Control/header traffic retains upstream capacity until full DATA arrives.
+    batch_active: bool,
 }
 
 #[derive(Debug)]
@@ -112,6 +117,8 @@ where
                 max_frame_size: frame::DEFAULT_MAX_FRAME_SIZE,
                 chain_threshold,
                 min_buffer_capacity: chain_threshold + frame::HEADER_LEN,
+                write_batch_size: None,
+                batch_active: false,
             },
         }
     }
@@ -274,7 +281,23 @@ where
                     return Err(PayloadTooBig);
                 }
 
-                if len >= self.chain_threshold {
+                // Full ordinary frames are the measured bottleneck. Keep short
+                // responses on the upstream path and avoid growing their buffer.
+                let batch_data = self.write_batch_size.is_some()
+                    && len == frame::DEFAULT_MAX_FRAME_SIZE as usize;
+                if batch_data {
+                    if let Some(target) = self.write_batch_size {
+                        let bytes = self.buf.get_mut();
+                        if bytes.capacity() < target.get() {
+                            bytes.reserve(target.get().saturating_sub(bytes.len()));
+                        }
+                        self.batch_active = true;
+                        self.min_buffer_capacity =
+                            frame::DEFAULT_MAX_FRAME_SIZE as usize + frame::HEADER_LEN;
+                    }
+                }
+
+                if len >= self.chain_threshold && !batch_data {
                     let head = v.head();
 
                     // Encode the frame head to the buffer
@@ -344,9 +367,14 @@ where
     }
 
     fn has_capacity(&self) -> bool {
+        // Keep upstream control/header batching before the first eligible DATA.
+        // Header blocks may exceed the DATA target under their existing limits.
+        let capacity = match self.write_batch_size {
+            Some(size) if self.batch_active => size.get(),
+            _ => self.buf.get_ref().capacity(),
+        };
         self.next.is_none()
-            && (self.buf.get_ref().capacity() - self.buf.get_ref().len()
-                >= self.min_buffer_capacity)
+            && (capacity.saturating_sub(self.buf.get_ref().len()) >= self.min_buffer_capacity)
     }
 
     fn can_buffer_headers_after_data(&self) -> bool {
@@ -385,6 +413,11 @@ impl<B> Encoder<B> {
 }
 
 impl<T, B> FramedWrite<T, B> {
+    /// Called only during server codec construction, before any frame is encoded.
+    pub(crate) fn set_write_batch_size(&mut self, size: Option<crate::WriteBatchSize>) {
+        self.encoder.write_batch_size = size;
+    }
+
     /// Returns the max frame size that can be sent
     pub fn max_frame_size(&self) -> usize {
         self.encoder.max_frame_size()
@@ -423,6 +456,10 @@ impl<T: AsyncRead + Unpin, B> AsyncRead for FramedWrite<T, B> {
 
 // We never project the Pin to `B`.
 impl<T: Unpin, B> Unpin for FramedWrite<T, B> {}
+
+#[cfg(test)]
+#[path = "../tests/write_batch/mod.rs"]
+mod batch_tests;
 
 #[cfg(feature = "unstable")]
 mod unstable {

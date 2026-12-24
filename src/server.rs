@@ -252,6 +252,7 @@ pub struct Builder {
 
     /// Maximum amount of bytes to "buffer" for writing per stream.
     max_send_buffer_size: usize,
+    write_batch_size: Option<crate::WriteBatchSize>,
 
     /// Maximum number of locally reset streams due to protocol error across
     /// the lifetime of the connection.
@@ -387,6 +388,7 @@ where
 
         // Create the codec.
         let mut codec = Codec::new(io);
+        codec.set_write_batch_size(builder.write_batch_size);
 
         if let Some(max) = builder.settings.max_frame_size() {
             codec.set_max_recv_frame_size(max as usize);
@@ -661,6 +663,7 @@ impl Builder {
             settings: Settings::default(),
             initial_target_connection_window_size: None,
             max_send_buffer_size: proto::DEFAULT_MAX_SEND_BUFFER_SIZE,
+            write_batch_size: None,
             local_max_error_reset_streams: Some(proto::DEFAULT_LOCAL_RESET_COUNT_MAX),
             data_frame_budget: proto::DataFrameBudget::Auto,
         }
@@ -992,6 +995,16 @@ impl Builder {
     pub fn max_send_buffer_size(&mut self, max: usize) -> &mut Self {
         assert!(max <= u32::MAX as usize);
         self.max_send_buffer_size = max;
+        self
+    }
+
+    /// Enable bounded DATA-copy aggregation per connection; `None` disables it.
+    ///
+    /// The validated target grows the encoder buffer lazily on response DATA.
+    /// Full 16 KiB frames are copied; other sizes keep their original path. This does
+    /// not change peer frame limits, stream flow control, or flush deadlines.
+    pub fn write_batch_size(&mut self, size: Option<crate::WriteBatchSize>) -> &mut Self {
+        self.write_batch_size = size;
         self
     }
 

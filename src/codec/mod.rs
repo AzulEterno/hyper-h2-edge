@@ -59,6 +59,11 @@ where
 }
 
 impl<T, B> Codec<T, B> {
+    /// Server construction supplies a validated target before encoding frames.
+    pub(crate) fn set_write_batch_size(&mut self, size: Option<crate::WriteBatchSize>) {
+        self.framed_write().set_write_batch_size(size);
+    }
+
     /// Updates the max received frame size.
     ///
     /// The change takes effect the next time a frame is decoded. In other
