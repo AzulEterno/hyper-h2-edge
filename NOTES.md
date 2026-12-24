@@ -28,3 +28,14 @@ These development checkouts use sibling path dependencies where needed:
 Dependency aliases preserve the source names `hyper` and `h2`. Consumers must
 select the renamed packages explicitly; they do not automatically replace the
 original crates elsewhere in a dependency graph.
+
+## Retained upstream performance fix
+
+- [h2 #980](https://github.com/hyperium/h2/pull/980), commit
+  `c8bfb22fedd515ca1de789474816b69262126642`: place one queued HEADERS/trailer
+  frame after chained DATA in the same write. Integration preserves our logical
+  byte capacity; upstream regression tests are located under `src/tests`.
+
+Credit for this change and its original regressions belongs to the PR author.
+Our work integrates and validates it with the local batching patch. The trailer
+optimization also operates when copy batching is `None`.

@@ -12,3 +12,7 @@ h2-support = { path = "../h2-support" }
 tracing = "0"
 futures = { version = "0", default-features = false, features = ["alloc"] }
 tokio = { version = "1", features = ["macros", "net", "rt", "io-util", "rt-multi-thread"] }
+
+[[test]]
+name = "edge_trailers"
+path = "src/tests/edge_trailers.rs"
