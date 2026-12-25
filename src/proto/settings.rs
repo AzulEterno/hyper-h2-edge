@@ -121,7 +121,8 @@ impl Settings {
         P: Peer,
     {
         if let Some(settings) = self.remote.clone() {
-            if !dst.poll_ready(cx)?.is_ready() {
+            let preempt = settings == frame::Settings::default() && dst.can_preempt();
+            if !preempt && !dst.poll_ready(cx)?.is_ready() {
                 return Poll::Pending;
             }
 
@@ -129,7 +130,12 @@ impl Settings {
             let frame = frame::Settings::ack();
 
             // Buffer the settings frame
-            dst.buffer(frame.into()).expect("invalid settings frame");
+            if preempt {
+                dst.buffer_control(frame.into())
+            } else {
+                dst.buffer(frame.into())
+            }
+            .expect("invalid settings frame");
 
             tracing::trace!("ACK sent; applying settings");
 

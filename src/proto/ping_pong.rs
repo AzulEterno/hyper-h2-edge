@@ -145,12 +145,12 @@ impl PingPong {
         B: Buf,
     {
         if let Some(pong) = self.pending_pong.take() {
-            if !dst.poll_ready(cx)?.is_ready() {
+            if !dst.poll_control(cx)?.is_ready() {
                 self.pending_pong = Some(pong);
                 return Poll::Pending;
             }
 
-            dst.buffer(Ping::pong(pong).into())
+            dst.buffer_control(Ping::pong(pong).into())
                 .expect("invalid pong frame");
         }
 
@@ -169,21 +169,21 @@ impl PingPong {
     {
         if let Some(ref mut ping) = self.pending_ping {
             if !ping.sent {
-                if !dst.poll_ready(cx)?.is_ready() {
+                if !dst.poll_control(cx)?.is_ready() {
                     return Poll::Pending;
                 }
 
-                dst.buffer(Ping::new(ping.payload).into())
+                dst.buffer_control(Ping::new(ping.payload).into())
                     .expect("invalid ping frame");
                 ping.sent = true;
             }
         } else if let Some(ref users) = self.user_pings {
             if users.0.state.load(Ordering::Acquire) == USER_STATE_PENDING_PING {
-                if !dst.poll_ready(cx)?.is_ready() {
+                if !dst.poll_control(cx)?.is_ready() {
                     return Poll::Pending;
                 }
 
-                dst.buffer(Ping::new(Ping::USER).into())
+                dst.buffer_control(Ping::new(Ping::USER).into())
                     .expect("invalid ping frame");
                 users
                     .0

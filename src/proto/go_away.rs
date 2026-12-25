@@ -127,13 +127,19 @@ impl GoAway {
         B: Buf,
     {
         if let Some(frame) = self.pending.take() {
-            if !dst.poll_ready(cx)?.is_ready() {
+            let preempt = !self.close_now && frame.debug_data().is_empty() && dst.can_preempt();
+            if !preempt && !dst.poll_ready(cx)?.is_ready() {
                 self.pending = Some(frame);
                 return Poll::Pending;
             }
 
             let reason = frame.reason();
-            dst.buffer(frame.into()).expect("invalid GOAWAY frame");
+            if preempt {
+                dst.buffer_control(frame.into())
+            } else {
+                dst.buffer(frame.into())
+            }
+            .expect("invalid GOAWAY frame");
 
             return Poll::Ready(Some(Ok(reason)));
         } else if self.should_close_now() {

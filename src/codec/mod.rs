@@ -59,6 +59,14 @@ where
 }
 
 impl<T, B> Codec<T, B> {
+    pub(crate) fn set_write_batch_size(&mut self, size: Option<crate::WriteBatchSize>) {
+        self.framed_write().set_write_batch_size(size);
+    }
+
+    pub(crate) fn set_accept_pending(&mut self, pending: bool) {
+        self.framed_write().set_accept_pending(pending);
+    }
+
     /// Updates the max received frame size.
     ///
     /// The change takes effect the next time a frame is decoded. In other
@@ -134,6 +142,22 @@ where
     /// Returns `Ready` when the codec can buffer a frame
     pub fn poll_ready(&mut self, cx: &mut Context) -> Poll<io::Result<()>> {
         self.framed_write().poll_ready(cx)
+    }
+
+    pub(crate) fn can_preempt(&mut self) -> bool {
+        self.framed_write().can_preempt()
+    }
+
+    pub(crate) fn poll_control(&mut self, cx: &mut Context) -> Poll<io::Result<()>> {
+        if self.can_preempt() {
+            Poll::Ready(Ok(()))
+        } else {
+            self.poll_ready(cx)
+        }
+    }
+
+    pub(crate) fn buffer_control(&mut self, item: Frame<B>) -> Result<(), UserError> {
+        self.framed_write().buffer_control(item)
     }
 
     /// Returns whether the codec can buffer a frame without flushing the

@@ -2037,3 +2037,60 @@ async fn remote_reset_does_not_panic_connection_driver() {
         .expect("server task timed out")
         .expect("server task panicked");
 }
+
+#[tokio::test]
+async fn queued_request_can_respond_before_bulk_data_drains() {
+    let (io, mut client) = mock::new();
+    const BULK: usize = 256 * 1024;
+
+    let client = async move {
+        let mut settings = frame::Settings::default();
+        settings.set_initial_window_size(Some(BULK as u32));
+        client.assert_server_handshake_with_settings(settings).await;
+        client
+            .send_frame(frames::window_update(0, BULK as u32))
+            .await;
+        for id in [1, 3] {
+            client
+                .send_frame(
+                    frames::headers(id)
+                        .request("GET", "https://example.com/")
+                        .eos(),
+                )
+                .await;
+        }
+
+        let mut bulk = 0;
+        let mut tiny = false;
+        while bulk < BULK || !tiny {
+            match client.next().await.unwrap().unwrap() {
+                frame::Frame::Headers(_) => (),
+                frame::Frame::Data(data) if data.stream_id() == StreamId::from(1u32) => {
+                    bulk += data.payload().len();
+                    assert!(bulk <= BULK);
+                    assert_eq!(data.is_end_stream(), bulk == BULK);
+                }
+                frame::Frame::Data(data) => {
+                    assert_eq!(data.stream_id(), StreamId::from(3u32));
+                    assert_eq!(&data.payload()[..], b"tiny");
+                    assert!(data.is_end_stream());
+                    assert!(!tiny && bulk < BULK, "bulk response drained before sibling");
+                    tiny = true;
+                }
+                other => panic!("unexpected frame: {:?}", other),
+            }
+        }
+    };
+
+    let srv = async move {
+        let mut srv = server::handshake(io).await.unwrap();
+        for body in [Bytes::from(vec![1; BULK]), Bytes::from_static(b"tiny")] {
+            let (_, mut respond) = srv.accept().await.unwrap().unwrap();
+            let mut stream = respond.send_response(Response::new(()), false).unwrap();
+            stream.send_data(body, true).unwrap();
+        }
+        assert!(srv.accept().await.is_none());
+    };
+
+    join(client, srv).await;
+}

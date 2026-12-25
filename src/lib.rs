@@ -141,6 +141,48 @@ pub use crate::share::{FlowControl, Ping, PingPong, Pong, RecvStream, SendStream
 #[cfg(feature = "unstable")]
 pub use codec::{Codec, SendError, UserError};
 
+/// Target size in encoded bytes for a connection's group of full DATA frames.
+///
+/// Each eligible frame carries 16 KiB and a nine-byte frame header. A target
+/// between frame boundaries fits only whole frames. The target excludes
+/// preceding headers, control frames and application buffers. It is independent
+/// of peer frame sizes and per-stream flow control.
+///
+/// The default is two frames. Larger groups can trade memory and latency for
+/// fewer writes. Storage grows lazily and can be retained until disconnect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriteBatchSize(usize);
+
+impl WriteBatchSize {
+    /// Space for two full DATA frames including both headers (32,786 bytes).
+    pub const MIN: usize = 2 * (frame::DEFAULT_MAX_FRAME_SIZE as usize + frame::HEADER_LEN);
+
+    /// Validate an encoded byte target without allocating a buffer.
+    ///
+    /// Returns [`std::io::ErrorKind::InvalidInput`] for values below
+    /// [`Self::MIN`] or above `isize::MAX`.
+    pub fn new(bytes: usize) -> std::io::Result<Self> {
+        if !(Self::MIN..=isize::MAX as usize).contains(&bytes) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "write batch must fit two full DATA frames and an addressable allocation",
+            ));
+        }
+        Ok(Self(bytes))
+    }
+
+    /// Return the requested target in bytes, including DATA frame headers.
+    pub fn get(self) -> usize {
+        self.0
+    }
+}
+
+impl Default for WriteBatchSize {
+    fn default() -> Self {
+        Self(Self::MIN)
+    }
+}
+
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};

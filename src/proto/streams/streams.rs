@@ -190,17 +190,37 @@ where
         &mut self,
         cx: &mut Context,
         dst: &mut Codec<T, Prioritized<B>>,
+        accepting: bool,
     ) -> Poll<io::Result<()>>
     where
         T: AsyncWrite + Unpin,
     {
         loop {
+            if dst.can_preempt() {
+                let mut me = self.inner.lock().unwrap();
+                let Inner {
+                    actions,
+                    store,
+                    counts,
+                    ..
+                } = &mut *me;
+                actions.recv.buffer_pending(store, counts, dst)?;
+            }
             // Make any required socket progress before taking stream locks.
             ready!(dst.poll_ready(cx))?;
 
             let status = {
                 let mut me = self.inner.lock().unwrap();
+                let incoming = accepting && me.actions.recv.has_pending_accept();
+                dst.set_accept_pending(incoming);
                 let status = me.buffer_pending(&self.send_buffer, dst)?;
+
+                // Give an already queued request a turn after staging one DATA
+                // batch. poll_accept immediately consumes the queued stream.
+                // The next poll advances the writer before staging more data.
+                if incoming && status == BufferStatus::CodecFull && dst.can_preempt() {
+                    return Poll::Pending;
+                }
 
                 // Register the task while holding the same lock used to
                 // observe that all pending frames have been buffered. A

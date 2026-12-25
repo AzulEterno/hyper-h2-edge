@@ -1206,12 +1206,12 @@ impl Recv {
             let frame = frame::WindowUpdate::new(StreamId::zero(), incr);
 
             // Ensure the codec has capacity
-            if !dst.has_send_capacity() {
+            if !dst.has_send_capacity() && !dst.can_preempt() {
                 return Ok(BufferStatus::CodecFull);
             }
 
             // Buffer the WINDOW_UPDATE frame
-            dst.buffer(frame.into())
+            dst.buffer_control(frame.into())
                 .expect("invalid WINDOW_UPDATE frame");
 
             // Update flow control
@@ -1236,7 +1236,7 @@ impl Recv {
     {
         loop {
             // Ensure the codec has capacity
-            if !dst.has_send_capacity() {
+            if !dst.has_send_capacity() && !dst.can_preempt() {
                 return Ok(BufferStatus::CodecFull);
             }
 
@@ -1266,7 +1266,7 @@ impl Recv {
                     let frame = frame::WindowUpdate::new(stream.id, incr);
 
                     // Buffer it
-                    dst.buffer(frame.into())
+                    dst.buffer_control(frame.into())
                         .expect("invalid WINDOW_UPDATE frame");
 
                     // Update flow control
@@ -1277,6 +1277,10 @@ impl Recv {
                 }
             })
         }
+    }
+
+    pub fn has_pending_accept(&self) -> bool {
+        !self.pending_accept.is_empty()
     }
 
     pub fn next_incoming(&mut self, store: &mut Store) -> Option<store::Key> {

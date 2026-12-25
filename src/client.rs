@@ -323,6 +323,7 @@ pub struct Builder {
 
     /// Maximum amount of bytes to "buffer" for writing per stream.
     max_send_buffer_size: usize,
+    write_batch_size: Option<crate::WriteBatchSize>,
 
     /// Maximum number of locally reset streams to keep at a time.
     reset_stream_max: Option<usize>,
@@ -660,6 +661,7 @@ impl Builder {
     pub fn new() -> Builder {
         Builder {
             max_send_buffer_size: proto::DEFAULT_MAX_SEND_BUFFER_SIZE,
+            write_batch_size: Some(crate::WriteBatchSize::default()),
             reset_stream_duration: Duration::from_secs(proto::DEFAULT_RESET_STREAM_SECS),
             reset_stream_max: None,
             pending_accept_reset_stream_max: proto::DEFAULT_REMOTE_RESET_STREAM_MAX,
@@ -1085,6 +1087,16 @@ impl Builder {
         self
     }
 
+    /// Set the per-connection DATA write target. Defaults to two full frames.
+    ///
+    /// Pass `None` to disable DATA grouping or `Some(WriteBatchSize::default())`
+    /// to restore the default. The writer never waits for a batch to fill.
+    /// See [`crate::WriteBatchSize`] for units and memory use.
+    pub fn write_batch_size(&mut self, size: Option<crate::WriteBatchSize>) -> &mut Self {
+        self.write_batch_size = size;
+        self
+    }
+
     /// Enables or disables server push promises.
     ///
     /// This value is included in the initial SETTINGS handshake.
@@ -1346,6 +1358,7 @@ where
 
         // Create the codec
         let mut codec = Codec::new(io);
+        codec.set_write_batch_size(builder.write_batch_size);
 
         if let Some(max) = builder.settings.max_frame_size() {
             codec.set_max_recv_frame_size(max as usize);

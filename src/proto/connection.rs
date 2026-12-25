@@ -237,10 +237,10 @@ where
             .poll_send(cx, &mut self.codec, &mut self.inner.streams))?;
         if let Some(id) = self.inner.pending_refusal {
             // Keep the refusal pending if making room requires socket progress.
-            ready!(self.codec.poll_ready(cx))?;
+            ready!(self.codec.poll_control(cx))?;
             self.inner.streams.count_pending_refusal()?;
             self.codec
-                .buffer(frame::Reset::new(id, Reason::REFUSED_STREAM).into())
+                .buffer_control(frame::Reset::new(id, Reason::REFUSED_STREAM).into())
                 .expect("invalid RST_STREAM frame");
             self.inner.pending_refusal = None;
         }
@@ -323,6 +323,14 @@ where
 
     /// Advances the internal state of the connection.
     pub fn poll(&mut self, cx: &mut Context) -> Poll<Result<(), Error>> {
+        self.poll_inner(cx, false)
+    }
+
+    pub(crate) fn poll_for_accept(&mut self, cx: &mut Context) -> Poll<Result<(), Error>> {
+        self.poll_inner(cx, true)
+    }
+
+    fn poll_inner(&mut self, cx: &mut Context, accepting: bool) -> Poll<Result<(), Error>> {
         // XXX(eliza): cloning the span is unfortunately necessary here in
         // order to placate the borrow checker — `self` is mutably borrowed by
         // `poll2`, which means that we can't borrow `self.span` to enter it.
@@ -345,9 +353,14 @@ where
                             // Ensure all window updates have been sent.
                             //
                             // This will also handle flushing `self.codec`
-                            ready!(self.inner.streams.poll_complete(cx, &mut self.codec)).map_err(
-                                |err| self.remote_go_away_if_idle().unwrap_or_else(|| err.into()),
-                            )?;
+                            ready!(self.inner.streams.poll_complete(
+                                cx,
+                                &mut self.codec,
+                                accepting
+                            ))
+                            .map_err(|err| {
+                                self.remote_go_away_if_idle().unwrap_or_else(|| err.into())
+                            })?;
 
                             if (self.inner.error.is_some()
                                 || self.inner.go_away.should_close_on_idle())
